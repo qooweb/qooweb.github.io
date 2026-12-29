@@ -1,0 +1,44 @@
+name: Repository checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check pages and local references
+        run: |
+          python3 -I - <<'PYTHON'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          class Assets(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  for key, value in attrs:
+                      if key not in ('src', 'href') or not value:
+                          continue
+                      link = urlsplit(value)
+                      if not link.netloc and not link.scheme and link.path:
+                          base = Path('.') if link.path.startswith('/') else page.parent
+                          if not (base / link.path.lstrip('/')).exists():
+                              raise SystemExit(f'Broken local reference in {page}')
+
+          assert Path('index.html').is_file()
+          for page in Path('.').glob('*.html'):
+              html = page.read_text(encoding='utf-8')
+              if not html.strip():
+                  raise SystemExit(f'Empty page in {page}')
+              parser = Assets()
+              parser.feed(html)
+              parser.close()
+          PYTHON
